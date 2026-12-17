@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mod:
-        description: "uret | sesler"
+        description: "uret | sesler | temizle"
         default: "uret"
       metin:
         description: "Seslendirilecek metin"
@@ -21,6 +21,7 @@ on:
     branches: [istek]
 permissions:
   contents: write
+  actions: write
 jobs:
   ses:
     runs-on: ubuntu-latest
@@ -70,7 +71,20 @@ jobs:
             "https://api.elevenlabs.io/v1/text-to-speech/$SES?output_format=mp3_44100_128" \
             -H "xi-api-key: $K" -H "Content-Type: application/json" --data @body.json)
           echo "HTTP $code"; if [ "$code" != "200" ]; then cat out/ses.mp3; exit 1; fi
+      - name: Temizle
+        if: steps.i.outputs.mod == 'temizle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ME: ${{ github.run_id }}
+        run: |
+          gh api -X DELETE "repos/$REPO/git/refs/heads/cikti" || true
+          gh api -X DELETE "repos/$REPO/git/refs/heads/istek" || true
+          for id in $(gh api "repos/$REPO/actions/runs?per_page=100" --jq '.workflow_runs[].id'); do
+            [ "$id" = "$ME" ] || gh api -X DELETE "repos/$REPO/actions/runs/$id" || true
+          done
       - name: Cikti dalina koy
+        if: steps.i.outputs.mod != 'temizle'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
