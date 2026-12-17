@@ -1,0 +1,81 @@
+name: ses
+on:
+  workflow_dispatch:
+    inputs:
+      mod:
+        description: "uret | sesler"
+        default: "uret"
+      metin:
+        description: "Seslendirilecek metin"
+        default: ""
+      ses:
+        description: "voice_id"
+        default: ""
+      model:
+        description: "model_id"
+        default: "eleven_multilingual_v2"
+      ayar:
+        description: "voice_settings JSON"
+        default: '{"stability":0.5,"similarity_boost":0.75,"style":0,"use_speaker_boost":true}'
+  push:
+    branches: [istek]
+permissions:
+  contents: write
+jobs:
+  ses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Istek
+        id: i
+        env:
+          EV: ${{ github.event_name }}
+          MOD: ${{ inputs.mod }}
+          METIN: ${{ inputs.metin }}
+          SES: ${{ inputs.ses }}
+          MODEL: ${{ inputs.model }}
+          AYAR: ${{ inputs.ayar }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [ "$EV" = "push" ]; then
+            # istek dalindaki istek.json: {mod, metin, ses, model, ayar}
+            gh api "repos/$REPO/contents/istek.json?ref=istek" --jq .content | base64 -d > istek.json
+          else
+            jq -n --arg mod "$MOD" --arg metin "$METIN" --arg ses "$SES" --arg model "$MODEL" --argjson ayar "$AYAR" \
+              '{mod:$mod,metin:$metin,ses:$ses,model:$model,ayar:$ayar}' > istek.json
+          fi
+          echo "mod=$(jq -r '.mod // "uret"' istek.json)" >> "$GITHUB_OUTPUT"
+      - name: Sesler
+        if: steps.i.outputs.mod == 'sesler'
+        env:
+          K: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          mkdir -p out
+          curl -sf "https://api.elevenlabs.io/v2/voices?page_size=100" -H "xi-api-key: $K" \
+            | jq '[.voices[] | {voice_id, name, category, settings}]' > out/sesler.json
+          curl -sf "https://api.elevenlabs.io/v1/models" -H "xi-api-key: $K" | jq '[.[] | {model_id, name}]' > out/modeller.json || true
+          curl -sf "https://api.elevenlabs.io/v1/user/subscription" -H "xi-api-key: $K" | jq '{tier, character_count, character_limit}' > out/kota.json || true
+      - name: Uret
+        if: steps.i.outputs.mod == 'uret'
+        env:
+          K: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          set -e
+          mkdir -p out
+          SES=$(jq -r .ses istek.json)
+          jq '{text: .metin, model_id: .model, voice_settings: .ayar}' istek.json > body.json
+          code=$(curl -s -o out/ses.mp3 -w '%{http_code}' -X POST \
+            "https://api.elevenlabs.io/v1/text-to-speech/$SES?output_format=mp3_44100_128" \
+            -H "xi-api-key: $K" -H "Content-Type: application/json" --data @body.json)
+          echo "HTTP $code"; if [ "$code" != "200" ]; then cat out/ses.mp3; exit 1; fi
+      - name: Cikti dalina koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b cikti
+          git -c user.name=bot -c user.email=bot@local add -A
+          git -c user.name=bot -c user.email=bot@local commit -qm "cikti"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" cikti
