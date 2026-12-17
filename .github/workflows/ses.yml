@@ -13,10 +13,10 @@ on:
         default: ""
       model:
         description: "model_id"
-        default: "eleven_multilingual_v2"
+        default: "eleven_v4"
       ayar:
         description: "voice_settings JSON"
-        default: '{"stability":0.5,"similarity_boost":0.75,"style":0,"use_speaker_boost":true}'
+        default: '{"stability":0.5,"similarity_boost":0.75,"style":0}'
   push:
     branches: [istek]
 permissions:
